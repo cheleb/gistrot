@@ -31,8 +31,10 @@ case class Repo(
     git_status_options_init(statusOptionPtr, 1.toUInt)
     val statusOption = !statusOptionPtr
     statusOption.show = git_status_show_t.GIT_STATUS_SHOW_INDEX_AND_WORKDIR
-    statusOption.flags = (git_status_opt_t.GIT_STATUS_OPT_EXCLUDE_SUBMODULES
-      | git_status_opt_t.GIT_STATUS_OPT_INCLUDE_UNTRACKED).uint
+    statusOption.flags = (git_status_option_t.GIT_STATUS_EXCLUDE_SUBMODULES
+      | git_status_option_t.GIT_STATUS_INCLUDE_UNTRACKED).uint
+    // libgit2 2.x detects renames by default: keep reporting them as delete + new
+    statusOption.renames = git_status_renames_t.GIT_STATUS_RENAMES_NONE
     statusOptionPtr
 
   def branchName: String =
@@ -75,23 +77,24 @@ case class Repo(
   def diffs()(using z: Zone): MapView[FileStatus, Int] =
     import git_status_t.*
     // Allocate a pointer to a pointer to a status list
-    val statusPtr = alloc[Ptr[git_status_list]](1)
+    val statusPtr = alloc[Ptr[git_status]](1)
     // Get the status list
-    val stats = git_status_list_new(statusPtr, repoRef, status)
+    val stats = git_status_workdir(statusPtr, repoRef, status)
     // Get the number of entries in the status list
-    val diffs = git_status_list_entrycount(!statusPtr)
+    val diffs = git_status_entrycount(!statusPtr)
     // Iterate over the entries in the status list
     (0 until diffs.toInt)
       .map { i =>
         val statusEntry = git_status_byindex(!statusPtr, i.toUInt)
         (!statusEntry).status match {
-          case st if st.is(GIT_STATUS_WT_NEW)         => FileStatus.WT_NEW
-          case st if st.is(GIT_STATUS_WT_MODIFIED)    => FileStatus.WT_MODIFIED
+          case st if st.is(GIT_STATUS_WORKDIR_NEW)      => FileStatus.WT_NEW
+          case st if st.is(GIT_STATUS_WORKDIR_MODIFIED) =>
+            FileStatus.WT_MODIFIED
           case st if st.is(GIT_STATUS_INDEX_NEW)      => FileStatus.INDEX_NEW
           case st if st.is(GIT_STATUS_INDEX_MODIFIED) => FileStatus.INDEX_NEW
           case st if st.is(GIT_STATUS_INDEX_DELETED)  => FileStatus.INDEX_DELETE
-          case st if st.is(GIT_STATUS_WT_DELETED)     => FileStatus.WT_DELETED
-          case o                                      =>
+          case st if st.is(GIT_STATUS_WORKDIR_DELETED) => FileStatus.WT_DELETED
+          case o                                       =>
             FileStatus.OTHER
         }
 
